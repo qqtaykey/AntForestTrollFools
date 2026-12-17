@@ -9,7 +9,9 @@
 #import <WebKit/WebKit.h>
 #import "PSDJsBridge.h"
 
+#ifndef ENABLE_PROBE_LOGS
 #define ENABLE_PROBE_LOGS 0
+#endif
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -19,6 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSLock*)sharedLock;
 + (NSString *)extractNameFromDictionary:(NSDictionary *)dict;
 + (NSString *)extractUserIdFromDictionary:(NSDictionary *)dict;
++ (nullable NSString *)extractAvatarURLFromDictionary:(NSDictionary *)dict;
 
 @property(nonatomic,strong,nullable) PSDJsBridge* jsBridge;
 // 领奖励/寻宝页专用桥接；若未独立打开则兜底复用森林首页桥接。
@@ -40,6 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSTimer *scheduledWaterTimer;
 
 @property (assign, nonatomic) BOOL enableAutoCollect; //允许自动收集则自动开启后台模式
+@property (assign, nonatomic) NSInteger collectSpeedMode; // 收取节奏档位：0=安全防风控档（默认），1=均衡提速档，2=极速全速档
 @property (assign, nonatomic) BOOL enableSelfCollect;
 @property (assign, nonatomic) BOOL enableAutoRain;
 @property (assign, nonatomic) BOOL enableAutoEarn;
@@ -53,6 +57,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) NSInteger waterEnergyId;
 @property (nonatomic, strong) NSArray<NSString *> *waterFriendIds;
 @property (nonatomic, strong) NSArray<NSString *> *waterScheduledTimes;
+@property (nonatomic, strong) NSArray<NSString *> *energyRainGrantFriends; // 能量雨赠送好友名单（方式B：仅赠送已选好友）
+@property (assign, nonatomic) BOOL enableManorHire; // 蚂蚁庄园自动雇佣好友小鸡独立开关（默认关闭，用户自行决定）
+@property (nonatomic, strong) NSArray<NSString *> *manorHireFriendIds; // 蚂蚁庄园手动指定雇佣好友名单（为空时自动从庄园好友榜雇佣）
 
 @property (assign, nonatomic) BOOL enableCleanOcean; // 神奇海洋自动清理海域与找拼图
 @property (assign, nonatomic) BOOL enableAutoOceanTasks; // 神奇海洋自动做任务与领拼图
@@ -60,8 +67,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *oceanH5Url; // 神奇海洋当前 URL
 @property (nonatomic, weak) id aiFishBridge; // AI摸鱼 H5 Bridge
 @property (nonatomic, copy) NSString *aiFishH5Url; // AI摸鱼当前 URL
+@property (nonatomic, weak) id dodoBridge; // 神奇物种 H5 Bridge
+@property (nonatomic, copy) NSString *dodoH5Url; // 神奇物种当前 URL
 @property (nonatomic, weak) id farmBridge; // 芭芭农场 H5 Bridge
 @property (nonatomic, copy) NSString *farmH5Url; // 芭芭农场当前 URL
+@property (nonatomic, weak) id goldenBeanBridge; // 金豆夺宝 H5 Bridge
+@property (nonatomic, copy) NSString *goldenBeanH5Url; // 金豆夺宝当前 URL
 @property (nonatomic, weak) id monopolyBridge; // 新版保护地大富翁 H5 Bridge
 @property (nonatomic, copy) NSString *monopolyH5Url; // 新版保护地当前 URL
 @property (nonatomic) BOOL monopolyDrawerOpened; // 本次进入保护地是否已呼出过步数抽屉
@@ -72,8 +83,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (assign, nonatomic) BOOL enableAutoRewardTasks; // 任务中心自动签到、做任务与领奖励
 @property (nonatomic, copy) NSString *rewardTaskStartTime; // 领奖励等日常任务每日开始时间，格式 HH:mm，默认 @"07:00"
 @property (assign, nonatomic) BOOL enableAutoAIFish; // AI摸鱼自动任务与摸鱼次数
+@property (assign, nonatomic) BOOL enableAutoDodoTasks; // 神奇物种自动做任务与领抽卡道具
 @property (assign, nonatomic) BOOL enableAutoFarmTasks; // 芭芭农场做任务集肥料与小鸡肥料自动领取
+@property (assign, nonatomic) BOOL enableAutoGoldenBean; // 金豆夺宝（零消耗自动攒支金豆并联动农场抽抽乐）
 @property (assign, nonatomic) BOOL enableAutoManor; // 蚂蚁庄园全自动日常（签到、小课堂答题、领饲料、喂小鸡与收肥料）
+@property (assign, nonatomic) BOOL enableAutoEcoLife; // 光盘行动与绿色生活打卡（森林首页后台纯 RPC）
 @property (nonatomic, weak) id manorBridge; // 蚂蚁庄园 H5 Bridge
 @property (nonatomic, copy) NSString *manorH5Url; // 蚂蚁庄园当前 URL
 @property (nonatomic, copy) NSString *lastManorFarmId; // 庄园 ID
@@ -113,9 +127,20 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)cleanMyOcean;
 -(void)cleanMyOceanThoroughly;
 -(void)scanOceanForFriends:(NSArray<NSString *> *)friendIds;
+-(void)runBackgroundEnergyRainWithForce:(BOOL)force;
+-(void)runBackgroundWhackMoleWithForce:(BOOL)force;
+-(void)runBackgroundEcoLifeWithForce:(BOOL)force;
+-(void)handleEnergyRainRpcResponse:(id)args respId:(NSString *)respId;
+-(void)handleWhackMoleRpcResponse:(id)args respId:(NSString *)respId;
+-(void)handleEcoLifeRpcResponse:(id)args respId:(NSString *)respId;
+-(void)runOceanBackgroundMonitor;
 -(void)queryOceanFriendList;
 -(void)queryAIFishTaskList;
 -(void)queryAIFishTaskListWithForce:(BOOL)force;
+-(void)queryDodoTaskList;
+-(void)queryDodoTaskListWithForce:(BOOL)force;
+-(void)queryLeyuanTaskList;
+-(void)queryLeyuanTaskListWithForce:(BOOL)force;
 -(void)handleFarmResponse:(NSDictionary *)dict;
 -(void)queryFarmTaskList;
 -(void)queryFarmTaskListWithForce:(BOOL)force;
@@ -143,6 +168,7 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)closeManorTaskPanelOnWebView;
 -(void)enterManorFarm;
 -(void)checkAndRunManorAutomations;
+-(void)runManorBackgroundMonitor;
 -(void)signManorDaily;
 -(void)answerManorClassroomQuestion;
 -(void)runManorTasks;
@@ -182,6 +208,23 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)registerBridge:(id)bridge withUrl:(NSString *)url;
 -(void)checkAndTriggerPageActionsForUrl:(NSString *)urlStr;
 -(void)openMonopolyTaskPanelOnWebView;
+-(void)queryFarmTaskList;
+-(void)queryFarmTaskListWithForce:(BOOL)force;
+-(void)runFarmSupportAgriCheck;
+-(void)handleFarmSupportAgriResponse:(NSDictionary *)dict respId:(NSString *)respId;
+-(void)runFarmOrchardDrawCheck;
+-(void)runFarmOrchardDrawCheckForce:(BOOL)force;
+-(void)runGoldenBeanAutomationWithForce:(BOOL)force;
+-(BOOL)isForestRiskCooldownActive;
+-(NSTimeInterval)forestRiskCooldownUntil;
+-(NSString *)forestRiskCooldownStatusText;
+-(void)clearForestRiskCooldownManually;
+-(void)handleGoldenBeanResponse:(NSDictionary *)dict respId:(NSString *)respId;
+-(void)handleFarmExtrasResponse:(NSDictionary *)dict respId:(NSString *)respId;
+-(void)handleThirdPartyCallAppSchemaResponse:(NSDictionary *)dict respId:(NSString *)respId;
+-(void)handleGameComponentPrizeResponse:(NSDictionary *)dict respId:(NSString *)respId;
+-(void)triggerFarmTbTask:(NSString *)taskId plantType:(NSString *)plantType title:(NSString *)title;
+-(void)triggerForestRiskCooldownWithReason:(NSString *)reason durationSeconds:(NSTimeInterval)duration;
 -(void)handleVitalityTaskListResponse:(id)args;
 -(void)signVitalityTask:(NSString *)signId;
 -(void)signVitalityTask:(NSString *)signId sceneCode:(NSString *)sceneCode;
@@ -202,6 +245,10 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)startLaunchWateringThenCollect;
 -(void)handleWaterResponse:(id)args;
 -(NSString *)waterDisplayNameForUser:(NSString *)uid;
+-(NSString *)friendDisplayNameForUser:(NSString *)uid;
+-(nullable NSString *)avatarURLForUser:(NSString *)uid;
+-(void)ensureFriendProfilesLoaded;
+-(void)mergeContactInfo:(NSDictionary *)info forUserId:(NSString *)uid;
 -(NSInteger)waterGrams;
 
 @end
